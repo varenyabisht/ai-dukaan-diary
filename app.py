@@ -92,6 +92,34 @@ def health_check():
     }
 
 
+@app.post("/process-text")
+async def process_text(payload: dict):
+    transcript = payload.get("text", "")
+    # Reuses the exact same AI sorting & profit calculation as voice!
+    client = Groq(api_key=os.getenv("GROQ_API_KEY"), timeout=15.0)
+    chat_model = get_active_chat_model(client)
+    prompt = f"""
+    You are AI Dukaan Diary for an Indian kirana shopkeeper. Entry: "{transcript}"
+    Use these default rates ONLY if no rupee amount was stated: {json.dumps(COMMON_PRICES)}
+    Return ONLY valid JSON with keys: "sales", "sales_rupees", "bought", "bought_rupees", "udhaar", "udhaar_rupees", "missed", "spoken_reply".
+    """
+    chat = client.chat.completions.create(
+        model=chat_model,
+        messages=[{"role": "user", "content": prompt}],
+        response_format={"type": "json_object"},
+    )
+    result = json.loads(chat.choices[0].message.content)
+    diary_data["sales"].extend(result.get("sales", []))
+    diary_data["bought"].extend(result.get("bought", []))
+    diary_data["udhaar"].extend(result.get("udhaar", []))
+    diary_data["missed"].extend(result.get("missed", []))
+    diary_data["total_sales_rupees"] += safe_int(result.get("sales_rupees", 0))
+    diary_data["total_bought_rupees"] += safe_int(result.get("bought_rupees", 0))
+    diary_data["total_udhaar_rupees"] += safe_int(result.get("udhaar_rupees", 0))
+    diary_data["profit_rupees"] = diary_data["total_sales_rupees"] - diary_data["total_bought_rupees"]
+    return {"heard": transcript, "spoken_reply": result.get("spoken_reply", "जी, दर्ज हो गया।"), "diary": diary_data}
+
+
 @app.post("/process-voice")
 async def process_voice(audio: UploadFile = File(...)):
     try:
